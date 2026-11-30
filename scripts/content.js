@@ -701,16 +701,26 @@ function fireClick(index) {
 }
 
 function fireMultiClick(indices, allElements) {
+  const uniqueIndices = [...new Set(indices)].filter(
+    idx => Number.isInteger(idx) && idx >= 0 && idx < allElements.length
+  );
 
-  window.dispatchEvent(new CustomEvent('autoClickMultiSelect', { detail: indices }));
-
-  for (const idx of indices) {
-    if (allElements[idx]) {
-      try { allElements[idx].click(); } catch (_) {}
+  for (const idx of uniqueIndices) {
+    const btn = allElements[idx];
+    if (!btn || btn.disabled) continue;
+    const alreadyPressed = btn.getAttribute('aria-pressed') === 'true';
+    if (!alreadyPressed) {
+      try { btn.click(); } catch (_) {}
     }
   }
 
-  setTimeout(() => clickSubmitButton('multi-select'), 600);
+  // Click DOM submit first after React processes toggle state, and also emit WS
+  // fallback if DOM submit was not triggered.
+  setTimeout(() => {
+    clickSubmitButton('multi-select');
+    window.dispatchEvent(new CustomEvent('autoClickMultiSelect', { detail: uniqueIndices }));
+  }, 200);
+
   const shortA = currentAnswer?.length > 60 ? currentAnswer.slice(0, 57) + '...' : currentAnswer;
   updateStatus('Answered ✅', shortA);
 }
@@ -729,7 +739,7 @@ function clickSubmitButton(context = 'generic', attempt = 0, nonce = submitNonce
 
   for (const btn of document.querySelectorAll('button')) {
     const text = btn.textContent.trim().toLowerCase();
-    if (['submit', 'confirm', 'done', 'check'].includes(text) && !btn.disabled && btn.offsetParent !== null) {
+    if (['submit', 'confirm', 'done', 'check', '提交', '送出', '確認'].includes(text) && !btn.disabled && btn.offsetParent !== null) {
       log(`Clicking ${context} submit via text: "${text}"`);
       btn.click();
       updateStatus('Answered ✅', currentAnswer?.length > 60 ? currentAnswer.slice(0, 57) + '...' : currentAnswer);

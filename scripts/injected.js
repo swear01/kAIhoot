@@ -523,16 +523,18 @@
       log('WS OUT: slider', JSON.stringify({ type: 'slider', choice: clamped }));
     }
 
-    setTimeout(() => {
+    (function trySliderSubmit(attempt) {
       const btn = document.querySelector('button[data-functional-selector="slider-submit"]')
                 || findSubmitButton();
-      if (btn) {
+      if (btn && !btn.disabled) {
         btn.click();
         log('Slider submit clicked');
+      } else if (attempt < 8) {
+        setTimeout(() => trySliderSubmit(attempt + 1), 250);
       } else {
         log('Slider submit button not found');
       }
-    }, 300);
+    })(0);
   });
 
   // Submit button selectors drift between Kahoot builds, so keep this finder broad.
@@ -554,7 +556,7 @@
     }
     for (const btn of document.querySelectorAll('button')) {
       const text = btn.textContent.trim().toLowerCase();
-      if (['submit', 'confirm', 'done', 'check'].includes(text) && !btn.disabled && btn.offsetParent !== null) return btn;
+      if (['submit', 'confirm', 'done', 'check', '提交', '送出', '確認'].includes(text) && !btn.disabled && btn.offsetParent !== null) return btn;
     }
     return null;
   }

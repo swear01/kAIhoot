@@ -97,8 +97,8 @@ export async function answerMultiSelect(title, choices, imageUrl) {
     : '';
 
   const data = await callOpenAI(apiKey, model, prompt, {
-    systemPrompt: 'You are a quiz-answering engine with strong general knowledge. For multi-select questions, evaluate EACH option independently. Mark YES only for options that directly and correctly answer the question. An option that is real but not relevant to what the question asks should be marked NO. Format: NUMBER:YES or NUMBER:NO, one per line.' + needImageHint,
-    maxTokens: 120,
+    systemPrompt: 'You are a quiz-answering engine with strong general knowledge. For multi-select questions, evaluate EACH option independently and carefully. Mark YES for EVERY option that directly and correctly answers the question (typically 2 or more, though occasionally 1 or all). An option that is false or irrelevant should be marked NO. Format: NUMBER:YES or NUMBER:NO, one per line, no extra text.' + needImageHint,
+    maxTokens: 1000,
     reasoningEffort: 'low'
   });
 
@@ -121,9 +121,22 @@ export async function answerMultiSelect(title, choices, imageUrl) {
     log(`Multi-select parsed -> ${JSON.stringify(result)}`);
     return result;
   } catch (parseErr) {
-    warn(`Multi-select parse failed: ${parseErr.message} - single answer fallback`);
-    const single = await answerTextFallback(title, choices, apiKey, model);
-    return [single];
+    warn(`Multi-select parse failed (${parseErr.message}) — retrying once with larger budget`);
+    try {
+      const retryData = await callOpenAI(apiKey, model, prompt, {
+        systemPrompt: 'Evaluate each numbered option and output ONLY lines of NUMBER:YES or NUMBER:NO.',
+        maxTokens: 1000,
+        reasoningEffort: 'low'
+      });
+      const retryRaw = (retryData?.choices?.[0]?.message?.content || '').trim();
+      const retryResult = parseMultiSelectResponse(retryRaw, choices);
+      log(`Multi-select retry parsed -> ${JSON.stringify(retryResult)}`);
+      return retryResult;
+    } catch (retryErr) {
+      warn(`Multi-select retry failed: ${retryErr.message} - single answer fallback`);
+      const single = await answerTextFallback(title, choices, apiKey, model);
+      return [single];
+    }
   }
 }
 
@@ -508,7 +521,7 @@ async function answerMultiSelectWithVision(title, choices, imageUrl, apiKey, vis
 
   const raw = await callVision(apiKey, visionModel,
     'You are a quiz-answering engine with vision. The image contains critical information. For multi-select questions, evaluate EACH option against the image content. Format: NUMBER:YES or NUMBER:NO, one per line.',
-    prompt, imageUrl);
+    prompt, imageUrl, { maxTokens: 1000 });
 
   log(`Vision multi-select raw: "${raw}"`);
 

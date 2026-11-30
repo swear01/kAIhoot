@@ -83,24 +83,34 @@ export function parseMultiSelectResponse(raw, choices) {
   const text = String(raw || '');
   const lines = text.split('\n');
 
-  // First preference: strict "1:YES" / "2:NO" per-line format.
-  const yesNums = [];
+  // First preference: per-line option verdicts ("1:YES", "1. NO", "**2**: YES", etc.).
+  const verdictNums = [];
+  let sawVerdictLine = false;
   for (const line of lines) {
-    const match = line.match(/(\d+)\s*:\s*(YES|Y)\b/i);
+    const match = line.match(
+      /^\s*(?:[-*•]\s*)?(?:\*{1,2})?(?:option|choice|#)?\s*(\d+)(?:\*{1,2})?\s*[:.)\-–]\s*(?:\*{1,2})?(YES|Y|TRUE|CORRECT|NO|N|FALSE|INCORRECT)\b/i
+    );
     if (!match) continue;
     const number = parseInt(match[1], 10);
-    if (number >= 1 && number <= choices.length) yesNums.push(number);
+    if (number < 1 || number > choices.length) continue;
+    sawVerdictLine = true;
+    if (/^(YES|Y|TRUE|CORRECT)$/i.test(match[2])) {
+      verdictNums.push(number);
+    }
   }
 
-  if (yesNums.length > 0) {
-    const unique = [...new Set(yesNums)].sort((a, b) => a - b);
+  if (verdictNums.length > 0) {
+    const unique = [...new Set(verdictNums)].sort((a, b) => a - b);
     return unique.map(number => choices[number - 1]);
+  }
+  if (sawVerdictLine) {
+    throw new Error(`Model marked all options NO for multi-select: "${raw}"`);
   }
 
   // Fallback: the model didn't use the strict YES/NO format. Scrape option
   // numbers from prose, but (a) ignore meta-counts like "4 options" and (b) drop
-  // numbers the model explicitly rejected ("2 is wrong", "not 3"), so we never
-  // submit an option the model ruled out.
+  // numbers the model explicitly rejected ("2 is wrong", "not 3", "1: NO"), so we
+  // never submit an option the model ruled out.
   const prose = text.replace(/\b\d+\s+(?:options?|choices?|answers?|questions?)\b/gi, ' ');
   const scraped = [...new Set(
     [...prose.matchAll(/\b\d+\b/g)]
@@ -109,7 +119,7 @@ export function parseMultiSelectResponse(raw, choices) {
   )];
 
   const kept = scraped.filter(number => {
-    const isWrong = new RegExp(`\\b${number}\\b\\s*(?:is|are|was|were|:|=)?\\s*(?:wrong|incorrect|false|not\\s+correct|not\\s+right)\\b`, 'i');
+    const isWrong = new RegExp(`\\b${number}\\b\\s*(?:is|are|was|were|:|\\.|\\)|-|–|=)?\\s*(?:no|wrong|incorrect|false|not\\s+correct|not\\s+right)\\b`, 'i');
     const notN = new RegExp(`\\b(?:not|exclude|excluding|rule\\s+out|skip|omit)\\s+(?:option\\s+|choice\\s+|number\\s+)?${number}\\b`, 'i');
     return !isWrong.test(prose) && !notN.test(prose);
   });

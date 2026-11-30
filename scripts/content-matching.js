@@ -34,7 +34,12 @@
     if (wordsA.length === 0 || wordsB.length === 0) return 0;
     const overlap = wordsA.filter(word => wordsB.includes(word)).length;
     const wordScore = overlap / Math.max(wordsA.length, wordsB.length);
-    if (wordsA.length === 1 && wordsB.length === 1) return wordScore;
+    if (wordsA.length === 1 && wordsB.length === 1) {
+      if (Math.min(a.length, b.length) >= 2 && (a.includes(b) || b.includes(a))) {
+        return Math.max(wordScore, 0.88);
+      }
+      return wordScore;
+    }
     if (a.includes(b) || b.includes(a)) return Math.max(wordScore, 0.88);
     return wordScore;
   }

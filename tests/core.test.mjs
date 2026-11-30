@@ -101,6 +101,16 @@ test('parseMultiSelectResponse handles "not N" negation', () => {
   assert.deepEqual(parseMultiSelectResponse('Pick 1 and 3, not 2', ['A', 'B', 'C']), ['A', 'C']);
 });
 
+test('parseMultiSelectResponse handles dot/markdown verdicts and never scrapes NO lines as YES', () => {
+  assert.deepEqual(parseMultiSelectResponse('1. NO\n2. YES\n3. NO\n4. YES', ['A', 'B', 'C', 'D']), ['B', 'D']);
+  assert.deepEqual(parseMultiSelectResponse('**1**: YES\n**2**: NO\nOption 3: YES', ['A', 'B', 'C']), ['A', 'C']);
+  assert.throws(() => parseMultiSelectResponse('1:NO\n2:NO\n3:NO', ['A', 'B', 'C']), /marked all options NO/);
+});
+
+test('fuzzyScore handles CJK single-token substring containment', () => {
+  assert.ok(fuzzyScore('作業系統排程', '作業系統') >= 0.88);
+});
+
 test('parsePinCoordinates parses final-line coordinates', () => {
   assert.deepEqual(parsePinCoordinates('reasoning\n50.5,40'), { x: 50.5, y: 40 });
 });
