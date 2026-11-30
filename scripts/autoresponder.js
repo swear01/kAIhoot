@@ -1,7 +1,7 @@
 // kAIhoot service worker. Receives questions from content.js, calls OpenAI,
 // and sends the answer back.
 
-import { DEFAULT_MODEL, DEFAULT_VISION_MODEL, DEPRECATED_MODELS } from './core/constants.js';
+import { DEFAULT_MODEL, DEFAULT_VISION_MODEL, upgradeModelId } from './core/constants.js';
 import { shortText } from './core/text.js';
 import { getApiKey } from './core/storage.js';
 import { answerJumbleQuestion, answerMultiSelect, answerOpenEndedQuestion, answerPinQuestion, answerQuestion, answerSliderQuestion } from './openai.js';
@@ -15,11 +15,11 @@ const err = (...args) => console.error(`%c${TAG}`, STYLE, ...args);
 (async () => {
   try {
     const { openaiModel, openaiVisionModel } = await chrome.storage.sync.get(['openaiModel', 'openaiVisionModel']);
-    const current = (openaiModel || '').trim().toLowerCase();
-    const currentVision = (openaiVisionModel || '').trim().toLowerCase();
+    const upgradedModel = upgradeModelId(openaiModel, DEFAULT_MODEL);
+    const upgradedVision = upgradeModelId(openaiVisionModel, DEFAULT_VISION_MODEL);
     const next = {};
-    if (!current || DEPRECATED_MODELS.has(current)) next.openaiModel = DEFAULT_MODEL;
-    if (!currentVision || DEPRECATED_MODELS.has(currentVision)) next.openaiVisionModel = DEFAULT_VISION_MODEL;
+    if (upgradedModel !== (openaiModel || '').trim().toLowerCase()) next.openaiModel = upgradedModel;
+    if (upgradedVision !== (openaiVisionModel || '').trim().toLowerCase()) next.openaiVisionModel = upgradedVision;
     if (Object.keys(next).length) {
       await chrome.storage.sync.set(next);
       log(`Migrated model settings`, next);

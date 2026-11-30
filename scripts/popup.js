@@ -1,7 +1,7 @@
 // kAIhoot popup
 
 import { migrateApiKeyToLocal } from './core/storage.js';
-import { DEFAULT_MODEL, DEFAULT_VISION_MODEL, DEPRECATED_MODELS } from './core/constants.js';
+import { DEFAULT_MODEL, DEFAULT_VISION_MODEL, upgradeModelId } from './core/constants.js';
 
 const versionLabel    = document.getElementById('versionLabel');
 const apiStatus       = document.getElementById('apiStatus');
@@ -153,13 +153,11 @@ async function loadSettings() {
 
   if (apiKeyInput) apiKeyInput.value = migratedKey || '';
 
-  // Set model dropdowns, migrating deprecated models to defaults
-  let model = (settings.openaiModel || DEFAULT_MODEL).trim();
-  if (DEPRECATED_MODELS.has(model.toLowerCase())) model = DEFAULT_MODEL;
+  // Set model dropdowns, migrating older/deprecated models to latest defaults
+  const model = upgradeModelId(settings.openaiModel, DEFAULT_MODEL);
   setSelectValue(modelSelect, model, DEFAULT_MODEL);
 
-  let visionModel = (settings.openaiVisionModel || DEFAULT_VISION_MODEL).trim();
-  if (DEPRECATED_MODELS.has(visionModel.toLowerCase())) visionModel = DEFAULT_VISION_MODEL;
+  const visionModel = upgradeModelId(settings.openaiVisionModel, DEFAULT_VISION_MODEL);
   setSelectValue(visionSelect, visionModel, DEFAULT_VISION_MODEL);
 
   refreshApiStatus(migratedKey);

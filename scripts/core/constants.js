@@ -2,6 +2,11 @@
 
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
 export const DEFAULT_VISION_MODEL = 'gpt-6.2-sol';
+export const MODEL_UPGRADES = {
+  'gpt-6-sol': 'gpt-6.2-sol',
+  'gpt-6.1-sol': 'gpt-6.2-sol',
+  'gpt-6-astra': 'gpt-6.2-astra'
+};
 export const DEPRECATED_MODELS = new Set([
   // Legacy models retired before the GPT-6 era.
   'gpt-4o-mini', 'gpt-4o', 'gpt-3.5-turbo', 'gpt-4-turbo',
@@ -13,6 +18,12 @@ export const DEPRECATED_MODELS = new Set([
   'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano',
   'gpt-5.1'
 ]);
+
+export function upgradeModelId(model, fallback = DEFAULT_MODEL) {
+  const normalized = String(model || '').trim().toLowerCase();
+  if (!normalized || DEPRECATED_MODELS.has(normalized)) return fallback;
+  return MODEL_UPGRADES[normalized] || normalized;
+}
 export const MIN_TEXT_MATCH_SCORE = 0.85;
 
 // A "classic" (non-reasoning) model takes temperature + max_tokens + a system
