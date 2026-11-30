@@ -12,6 +12,7 @@ const highlightCb     = document.getElementById('highlight');
 const autoclickCb     = document.getElementById('autoclick');
 const pinHighlightCb  = document.getElementById('pinHighlight');
 const pinAutoclickCb  = document.getElementById('pinAutoclick');
+const fastModeCb      = document.getElementById('fastMode');
 const silentCb        = document.getElementById('silent');
 const delaySlider     = document.getElementById('answerDelay');
 const delayValue      = document.getElementById('delayValue');
@@ -137,7 +138,7 @@ function setOpenAICollapsed(collapsed) {
 async function loadSettings() {
   const settings = await chrome.storage.sync.get([
     'highlightOption', 'autoClickOption', 'pinHighlightOption', 'pinAutoClickOption',
-    'silentMode', 'answerDelay', 'openaiModel', 'openaiVisionModel'
+    'fastMode', 'silentMode', 'answerDelay', 'openaiModel', 'openaiVisionModel'
   ]);
   const migratedKey = await migrateApiKeyToLocal();
 
@@ -145,6 +146,7 @@ async function loadSettings() {
   if (autoclickCb) autoclickCb.checked = settings.autoClickOption !== false;
   if (pinHighlightCb) pinHighlightCb.checked = settings.pinHighlightOption !== false;
   if (pinAutoclickCb) pinAutoclickCb.checked = !!settings.pinAutoClickOption;
+  if (fastModeCb) fastModeCb.checked = !!settings.fastMode;
   if (silentCb) silentCb.checked = !!settings.silentMode;
 
   const delay = settings.answerDelay ?? 0;
@@ -176,6 +178,7 @@ function wireSettings() {
   autoclickCb?.addEventListener('change', () => chrome.storage.sync.set({ autoClickOption: autoclickCb.checked }));
   pinHighlightCb?.addEventListener('change', () => chrome.storage.sync.set({ pinHighlightOption: pinHighlightCb.checked }));
   pinAutoclickCb?.addEventListener('change', () => chrome.storage.sync.set({ pinAutoClickOption: pinAutoclickCb.checked }));
+  fastModeCb?.addEventListener('change', () => chrome.storage.sync.set({ fastMode: fastModeCb.checked }));
   silentCb?.addEventListener('change', () => chrome.storage.sync.set({ silentMode: silentCb.checked }));
 
   let delayDebounce = null;

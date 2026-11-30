@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeTileOrder, parseMultiSelectResponse, parsePinCoordinates, selectBestChoice, snapSliderValue, validateAnswerSet } from '../scripts/core/matching.js';
 import { normalizeText, fuzzyScore } from '../scripts/core/text.js';
-import { isReasoningModel, normalizeReasoningEffort, upgradeModelId } from '../scripts/core/constants.js';
+import { applyFastMode, isReasoningModel, normalizeReasoningEffort, upgradeModelId } from '../scripts/core/constants.js';
 
 // These tests cover the matching behavior that tends to break when prompts,
 // selectors, or normalization rules change.
@@ -226,7 +226,18 @@ test('upgradeModelId upgrades superseded GPT-6 models and keeps latest tiers', (
   assert.equal(upgradeModelId('gpt-6.1-sol'), 'gpt-6.2-sol');
   assert.equal(upgradeModelId('gpt-6-sol'), 'gpt-6.2-sol');
   assert.equal(upgradeModelId('gpt-6-astra'), 'gpt-6.2-astra');
+  assert.equal(upgradeModelId('gpt-5.6-terra'), 'gpt-6.1-terra');
   assert.equal(upgradeModelId('gpt-6-luna'), 'gpt-6-luna');
   assert.equal(upgradeModelId('gpt-6.1-terra'), 'gpt-6.1-terra');
   assert.equal(upgradeModelId('gpt-5-mini'), 'gpt-6.2-sol');
+});
+
+test('applyFastMode sets service_tier=priority only when enabled', () => {
+  assert.deepEqual(applyFastMode({ model: 'gpt-6.1-terra' }, true), {
+    model: 'gpt-6.1-terra',
+    service_tier: 'priority'
+  });
+  assert.deepEqual(applyFastMode({ model: 'gpt-6.2-sol' }, false), {
+    model: 'gpt-6.2-sol'
+  });
 });

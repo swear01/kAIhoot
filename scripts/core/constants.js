@@ -3,6 +3,9 @@
 export const DEFAULT_MODEL = 'gpt-6.2-sol';
 export const DEFAULT_VISION_MODEL = 'gpt-6.2-sol';
 export const MODEL_UPGRADES = {
+  'gpt-5.6-luna': 'gpt-6-luna',
+  'gpt-5.6-sol': 'gpt-6.2-sol',
+  'gpt-5.6-terra': 'gpt-6.1-terra',
   'gpt-6-sol': 'gpt-6.2-sol',
   'gpt-6.1-sol': 'gpt-6.2-sol',
   'gpt-6-astra': 'gpt-6.2-astra'
@@ -23,6 +26,13 @@ export function upgradeModelId(model, fallback = DEFAULT_MODEL) {
   const normalized = String(model || '').trim().toLowerCase();
   if (!normalized || DEPRECATED_MODELS.has(normalized)) return fallback;
   return MODEL_UPGRADES[normalized] || normalized;
+}
+
+export function applyFastMode(body, fastMode) {
+  if (fastMode && body && typeof body === 'object') {
+    body.service_tier = 'priority';
+  }
+  return body;
 }
 export const MIN_TEXT_MATCH_SCORE = 0.85;
 

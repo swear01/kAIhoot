@@ -1,6 +1,6 @@
 // kAIhoot - OpenAI integration
 
-import { DEFAULT_MODEL, DEFAULT_VISION_MODEL, isReasoningModel, normalizeReasoningEffort } from './core/constants.js';
+import { applyFastMode, DEFAULT_MODEL, DEFAULT_VISION_MODEL, isReasoningModel, normalizeReasoningEffort } from './core/constants.js';
 import { parseMultiSelectResponse, parsePinCoordinates, selectBestChoice, snapSliderValue } from './core/matching.js';
 import { getApiKey } from './core/storage.js';
 
@@ -28,13 +28,78 @@ function classifyOpenAIError(prefix, status, errMsg, model) {
 }
 
 async function getOpenAISettings() {
-  const sync = await chrome.storage.sync.get(['openaiModel', 'openaiVisionModel']);
+  const sync = await chrome.storage.sync.get(['openaiModel', 'openaiVisionModel', 'fastMode']);
   const apiKey = await getApiKey();
   return {
     apiKey,
     model: (sync.openaiModel || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
-    visionModel: (sync.openaiVisionModel || DEFAULT_VISION_MODEL).trim() || DEFAULT_VISION_MODEL
+    visionModel: (sync.openaiVisionModel || DEFAULT_VISION_MODEL).trim() || DEFAULT_VISION_MODEL,
+    fastMode: !!sync.fastMode
   };
+}
+
+async function isFastModeEnabled() {
+  const sync = await chrome.storage.sync.get(['fastMode']);
+  return !!sync.fastMode;
+}
+
+async function postOpenAI(apiKey, body, { timeoutMs = API_TIMEOUT_MS, retries = 0, prefix = 'OpenAI', model = body?.model, fastMode } = {}) {
+  const useFast = fastMode ?? await isFastModeEnabled();
+  const payload = applyFastMode({ ...body }, useFast);
+
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0) log('Retry attempt', attempt);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(OPENAI_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
+
+      if (resp.ok) {
+        return await resp.json();
+      }
+
+      if ((resp.status === 429 || resp.status >= 500) && attempt < retries) {
+        const backoff = Math.min(1000 * 2 ** attempt, 4000) * (0.5 + Math.random() * 0.5);
+        await new Promise(r => setTimeout(r, backoff));
+        continue;
+      }
+
+      let errMsg;
+      try {
+        const e = await resp.json();
+        errMsg = e?.error?.message || `HTTP ${resp.status}`;
+      } catch {
+        errMsg = `HTTP ${resp.status}`;
+      }
+
+      if (resp.status === 400 && payload.service_tier && /service_tier|priority/i.test(errMsg)) {
+        warn(`Model "${model}" rejected service_tier=${payload.service_tier} — retrying without Fast mode`);
+        delete payload.service_tier;
+        continue;
+      }
+
+      throw classifyOpenAIError(prefix, resp.status, errMsg, model);
+    } catch (err) {
+      clearTimeout(timeout);
+      lastError = err.name === 'AbortError'
+        ? new Error(`${prefix} request timed out (${Math.round(timeoutMs / 1000)}s)`)
+        : err;
+      if (attempt < retries) {
+        await new Promise(r => setTimeout(r, Math.min(1000 * 2 ** attempt, 4000) * (0.5 + Math.random() * 0.5)));
+        continue;
+      }
+      throw lastError;
+    }
+  }
+
+  throw lastError ?? new Error(`${prefix} call failed after all retries`);
 }
 
 // --- Single-answer questions ---
@@ -195,35 +260,12 @@ Example: 65.0,40.0`;
     body.temperature = 0.1;
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
-  let resp;
-  try {
-    resp = await fetch(OPENAI_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    });
-  } catch (err) {
-    clearTimeout(timeout);
-    if (err.name === 'AbortError') throw new Error('OpenAI Vision request timed out (30s)');
-    throw err;
-  }
-  clearTimeout(timeout);
-
-  if (!resp.ok) {
-    let errMsg;
-    try {
-      const e = await resp.json();
-      errMsg = e?.error?.message || `HTTP ${resp.status}`;
-    } catch {
-      errMsg = `HTTP ${resp.status}`;
-    }
-    throw classifyOpenAIError('OpenAI Vision', resp.status, errMsg, visionModel);
-  }
-
-  const data = await resp.json();
+  const data = await postOpenAI(apiKey, body, {
+    timeoutMs: 30000,
+    retries: 0,
+    prefix: 'OpenAI Vision',
+    model: visionModel
+  });
   const raw = (data?.choices?.[0]?.message?.content || '').trim();
   log(`Vision response:\n${raw}`);
 
@@ -391,52 +433,14 @@ async function callOpenAI(apiKey, model, userPrompt, opts = {}) {
     if (stop) body.stop = stop;
   }
 
-  let lastError;
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    if (attempt > 0) log('Retry attempt', attempt);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-    try {
-      const resp = await fetch(OPENAI_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify(body),
-        signal: controller.signal
-      });
-      clearTimeout(timeout);
-
-      if (resp.ok) {
-        const data = await resp.json();
-        log(`Response: "${(data?.choices?.[0]?.message?.content || '').trim()}"`);
-        return data;
-      }
-
-      if ((resp.status === 429 || resp.status >= 500) && attempt < MAX_RETRIES) {
-        const backoff = Math.min(1000 * 2 ** attempt, 4000) * (0.5 + Math.random() * 0.5);
-        await new Promise(r => setTimeout(r, backoff));
-        continue;
-      }
-
-      let errMsg;
-      try {
-        const e = await resp.json();
-        errMsg = e?.error?.message || `HTTP ${resp.status}`;
-      } catch {
-        errMsg = `HTTP ${resp.status}`;
-      }
-      throw classifyOpenAIError('OpenAI', resp.status, errMsg, model);
-    } catch (err) {
-      clearTimeout(timeout);
-      lastError = err.name === 'AbortError' ? new Error('OpenAI request timed out') : err;
-      if (attempt < MAX_RETRIES) {
-        await new Promise(r => setTimeout(r, Math.min(1000 * 2 ** attempt, 4000) * (0.5 + Math.random() * 0.5)));
-        continue;
-      }
-      throw lastError;
-    }
-  }
-
-  throw lastError ?? new Error('OpenAI call failed after all retries');
+  const data = await postOpenAI(apiKey, body, {
+    timeoutMs: API_TIMEOUT_MS,
+    retries: MAX_RETRIES,
+    prefix: 'OpenAI',
+    model
+  });
+  log(`Response: "${(data?.choices?.[0]?.message?.content || '').trim()}"`);
+  return data;
 }
 
 // --- Vision helpers (NEED_IMAGE fallback) ---
@@ -462,31 +466,12 @@ async function callVision(apiKey, visionModel, systemPrompt, textPrompt, imageUr
     body.temperature = 0.1;
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let resp;
-  try {
-    resp = await fetch(OPENAI_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    });
-  } catch (err) {
-    clearTimeout(timer);
-    if (err.name === 'AbortError') throw new Error('Vision request timed out');
-    throw err;
-  }
-  clearTimeout(timer);
-
-  if (!resp.ok) {
-    let errMsg;
-    try { const e = await resp.json(); errMsg = e?.error?.message || `HTTP ${resp.status}`; }
-    catch { errMsg = `HTTP ${resp.status}`; }
-    throw classifyOpenAIError('OpenAI Vision', resp.status, errMsg, visionModel);
-  }
-
-  const data = await resp.json();
+  const data = await postOpenAI(apiKey, body, {
+    timeoutMs,
+    retries: 0,
+    prefix: 'OpenAI Vision',
+    model: visionModel
+  });
   return (data?.choices?.[0]?.message?.content || '').trim();
 }
 
