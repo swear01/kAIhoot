@@ -13,7 +13,7 @@
       readableSelection: true, // multi-select: buttons expose aria-pressed
       submitNeverEnables: false
     },
-    settings: { highlightOption: true, autoClickOption: true, answerDelay: 0, silentMode: false },
+    settings: { highlightOption: true, autoClickOption: true, pinHighlightOption: true, pinAutoClickOption: false, answerDelay: 0, silentMode: false },
     server: [],   // every answer packet the server received, in wire order; from: 'packet' (forged) | 'page'
     clicks: [],   // answer buttons / tiles the page's own handlers saw
     submits: [],  // what the page submitted each time its submit handler ran
@@ -137,6 +137,7 @@
   };
 
   function render(q, enableAfterMs, preselect) {
+    root().querySelector('[data-functional-selector="loading-bar-progress"]')?.remove();
     const form = el('form');
     form.addEventListener('submit', e => e.preventDefault());
     root().append(form);

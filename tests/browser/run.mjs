@@ -46,7 +46,8 @@ const server = createServer(async (req, res) => {
       let body = '';
       for await (const chunk of req) body += chunk;
       const { question, settings } = JSON.parse(body);
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await ask(scriptsDir, question, settings)));
+      const result = await ask(scriptsDir, question, settings);
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result));
     } catch (error) {
       console.error('__ask failed:', error);
       res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: String(error?.message || error) }));

@@ -1286,6 +1286,7 @@ function clickJumbleTilesSequence(textEls, order, onComplete, idx = 0, nonce = s
   }
 
   setTimeout(() => {
+    if (nonce !== submitNonce) return;
     for (const t of targets) {
       t.dispatchEvent(new PointerEvent('pointerup', { ...evtBase, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
       t.dispatchEvent(new MouseEvent('mouseup', evtBase));

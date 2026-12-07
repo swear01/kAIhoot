@@ -379,6 +379,7 @@ add('pin', 'default settings (pin auto-click off): nothing is submitted', async 
   await sleep(3000);
   t.check('server received no answer packet', m.server.length === 0, m.server);
   t.check('page Submit never ran', m.submits.length === 0 && m.state === 'question', { submits: m.submits, state: m.state });
+  t.check('the pin was suggested, not submitted', m.chip() === 'kAIhoot: Pin here 📍', m.chip());
 });
 
 // --- real model (run.mjs --real-model) ---------------------------------------------
