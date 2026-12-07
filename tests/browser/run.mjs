@@ -42,10 +42,15 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === 'POST' && pathname === '/__ask' && realModel) {
-    let body = '';
-    for await (const chunk of req) body += chunk;
-    const { question, settings } = JSON.parse(body);
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await ask(scriptsDir, question, settings)));
+    try {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const { question, settings } = JSON.parse(body);
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await ask(scriptsDir, question, settings)));
+    } catch (error) {
+      console.error('__ask failed:', error);
+      res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: String(error?.message || error) }));
+    }
     return;
   }
   const base = pathname.startsWith('/scripts/') ? scriptsDir : root;
