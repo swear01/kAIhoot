@@ -196,19 +196,19 @@ export function snapSliderValue(value, sliderConfig = {}) {
 // Strict pass first (keeps punctuation-only tiles); then a loose pass that ignores
 // separators the model adds between tiles ("A → B", "A，B", "A / B").
 export function computeTileOrder(answer, tiles) {
-  return tileOrderWith(answer, tiles, TILE_NORM_STRICT, false) || tileOrderWith(answer, tiles, TILE_NORM_LOOSE, true);
+  return tileOrderWith(answer, tiles, TILE_NORM_STRICT) || tileOrderWith(answer, tiles, TILE_NORM_LOOSE);
 }
 
 const TILE_NORM_STRICT = s => s.toLowerCase().replace(/[\s\-]/g, '');
 const TILE_NORM_LOOSE = s => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
-function tileOrderWith(answer, tiles, norm, loose) {
+function tileOrderWith(answer, tiles, norm) {
   const answerLower = norm(String(answer || ''));
   // Keep each real tile's original index but drop empty/blank tiles — a stray
   // blank element must never be placed into the order (it would get clicked and
-  // mis-submit the jumble). The loose pass gives up if it would erase a real tile.
+  // mis-submit the jumble). A pass gives up if it would erase a real tile.
   const all = (tiles || []).map((tile, idx) => ({ idx, blank: !String(tile || '').trim(), text: norm(String(tile || '')) }));
-  if (loose && all.some(entry => !entry.blank && !entry.text)) return null;
+  if (all.some(entry => !entry.blank && !entry.text)) return null;
   const real = all.filter(entry => entry.text.length > 0);
 
   const used = new Set();

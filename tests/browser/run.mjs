@@ -38,7 +38,7 @@ const server = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     res.end('ok');
-    finish(JSON.parse(body));
+    try { finish(JSON.parse(body)); } catch (_) { finish(null); }
     return;
   }
   if (req.method === 'POST' && pathname === '/__ask' && realModel) {
@@ -76,6 +76,7 @@ if (!args.includes('--serve')) {
 
   const profile = await mkdtemp(join(tmpdir(), 'kaihoot-harness-'));
   const child = spawn(browser, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--window-size=1400,1000', `--user-data-dir=${profile}`, url], { stdio: 'ignore' });
+  child.on('error', error => { console.error(`Could not start ${browser}: ${error.message}`); finish(null); });
   const timeout = setTimeout(() => finish(null), 180000);
   const results = await finished;
   clearTimeout(timeout);
@@ -83,7 +84,7 @@ if (!args.includes('--serve')) {
   server.close();
   await rm(profile, { recursive: true, force: true }).catch(() => {});
 
-  if (!results) { console.error('Timed out waiting for the browser to report.'); process.exit(2); }
+  if (!results?.length) { console.error(results ? 'No cases matched; nothing was verified.' : 'The browser did not report results.'); process.exit(2); }
   for (const r of results) {
     console.log(`${r.pass ? 'pass' : 'FAIL'}  ${r.group} · ${r.name}`);
     for (const c of r.checks.filter(c => !c.ok)) console.log(`        ✗ ${c.label}\n          observed: ${c.observed}`);

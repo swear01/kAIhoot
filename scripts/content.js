@@ -731,6 +731,7 @@ function answerControlsLive() {
 // answering state. Anything else says what is missing. pageSeen=false when the
 // answer controls were never found, so their absence proves nothing.
 async function reportSubmission(detail = shortAnswer(), nonce = submitNonce, pageSeen = true) {
+  if (nonce !== submitNonce) return;
   updateStatus('Submitting…', detail);
   // Up to 6s for the page (covers the Submit-button retries), 1.5s for the ack.
   for (let i = 0; i < 40 && (answerControlsLive() || (i < 10 && packet.sent && !packet.acked && !packet.rejected)); i++) {
@@ -1048,6 +1049,7 @@ async function solveJumbleFromDOM(answerWord, options) {
     await new Promise(r => setTimeout(r, 200));
   }
 
+  if (myNonce !== submitNonce) return;
   let injectedHandled = false;
   const onHandled = () => { injectedHandled = true; };
   window.addEventListener('kaihootJumbleHandled', onHandled, { once: true });
@@ -1056,6 +1058,7 @@ async function solveJumbleFromDOM(answerWord, options) {
 
   await new Promise(r => setTimeout(r, 1500));
   window.removeEventListener('kaihootJumbleHandled', onHandled);
+  if (myNonce !== submitNonce) return;
 
   if (injectedHandled) {
     log('Jumble mirrored by injected.js (React state)');

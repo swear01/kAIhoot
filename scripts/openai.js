@@ -1,7 +1,7 @@
 // kAIhoot - OpenAI integration
 
 import { applyFastMode, DEFAULT_MODEL, DEFAULT_VISION_MODEL, isReasoningModel, normalizeReasoningEffort } from './core/constants.js';
-import { parseMultiSelectResponse, parsePinCoordinates, parseTileOrder, selectBestChoice, snapSliderValue } from './core/matching.js';
+import { computeTileOrder, parseMultiSelectResponse, parsePinCoordinates, parseTileOrder, selectBestChoice, snapSliderValue } from './core/matching.js';
 import { getApiKey } from './core/storage.js';
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
@@ -387,7 +387,7 @@ export async function answerJumbleQuestion(title, tiles) {
   });
 
   const raw = (data?.choices?.[0]?.message?.content || '').trim();
-  const order = parseTileOrder(raw, tiles.length);
+  const order = parseTileOrder(raw, tiles.length) || computeTileOrder(raw, tiles);
   if (!order) throw new Error(`Could not parse jumble order: "${raw.slice(0, 80)}"`);
   const answer = order.map(i => tiles[i]).join(' ');
   log(`Jumble order: ${order.map(i => i + 1).join(',')} -> "${answer}"`);

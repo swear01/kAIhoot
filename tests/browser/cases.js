@@ -164,7 +164,7 @@ add('settings', 'auto-click off: highlight only', async (t, m) => {
   await ask(m, QUIZ4, { answers: [QUIZ4.choices[1]] });
   await sleep(2000);
   expectNothing(t, m);
-  const buttons = [...m.ws.constructor === Object ? [] : frameDoc(m).querySelectorAll('[data-functional-selector^="answer-"]')];
+  const buttons = [...frameDoc(m).querySelectorAll('[data-functional-selector^="answer-"]')];
   t.check('only the right button is highlighted', same(buttons.map(b => b.style.borderStyle === 'solid'), [false, true, false, false]), buttons.map(b => b.style.border));
   t.check('page is still on the question', m.state === 'question', m.state);
   t.check('chip does not claim a submission', m.chip() === 'kAIhoot: Answer received ✅ (1ms)', m.chip());
@@ -204,7 +204,7 @@ for (const [name, configure, chip, sent, clicked] of [
 const MULTI = { type: 'multiple_select_quiz', title: '下列哪些是 SCL 解碼的步驟？（複選）', choices: ['資訊 bit 讓每條路徑分成兩個候選', '把所有 frozen bit 重新估計', '計算各候選的 likelihood', '對 channel 重新取樣', '保留 list 大小允許的最佳候選'] };
 
 function expectMulti(t, m, set) {
-  t.check('server got exactly one forged packet, with the full set', same(forged(m).map(p => [...p.choice].sort()), [set]), forged(m));
+  t.check('server got exactly one forged packet, with the full set', same(forged(m).map(p => [...p.choice].sort()), [[...set].sort()]), forged(m));
   t.check('the forged packet was first on the wire', m.server[0]?.from === 'packet', m.server);
   t.check('page Submit ran exactly once, with that same set', same(m.submits, [set]), m.submits);
   t.check('page left the question showing that same set', m.state === 'sent' && same(m.shown, set), { state: m.state, shown: m.shown });

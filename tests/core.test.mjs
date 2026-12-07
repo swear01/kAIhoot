@@ -292,9 +292,11 @@ test('validateAnswerSet accepts symbol-only and symbol-distinguished choices', (
 await import('../scripts/content-matching.js');
 const contentMatching = globalThis.kAIhootMatching;
 const injectedSource = readFileSync(new URL('../scripts/injected.js', import.meta.url), 'utf8');
-const injectedTileOrder = new Function(
-  `${injectedSource.slice(injectedSource.indexOf('  function computeTileOrder('), injectedSource.indexOf('  // Type open-ended answers'))}\nreturn computeTileOrder;`
-)();
+const tileOrderStart = injectedSource.indexOf('  function computeTileOrder(');
+const tileOrderEnd = injectedSource.indexOf('  // Type open-ended answers');
+assert.ok(tileOrderStart >= 0 && tileOrderEnd > tileOrderStart, 'computeTileOrder markers not found in scripts/injected.js');
+// Test-only: injected.js is a classic page script and cannot be imported, so its copy is evaluated here.
+const injectedTileOrder = new Function(`${injectedSource.slice(tileOrderStart, tileOrderEnd)}\nreturn computeTileOrder;`)();
 
 test('the three computeTileOrder copies agree', () => {
   const cases = [
@@ -304,7 +306,8 @@ test('the three computeTileOrder copies agree', () => {
     ['newyork', ['new', '', 'york']],
     ['c ? x', ['x', '?', 'c']],
     ['c → x', ['x', '?', 'c']],
-    ['xyz', ['a', 'b', 'c']]
+    ['xyz', ['a', 'b', 'c']],
+    ['-5', ['-', '5']]
   ];
   for (const [answer, tiles] of cases) {
     const expected = computeTileOrder(answer, tiles);
@@ -364,6 +367,11 @@ test('answerJumbleQuestion asks for numbers and rebuilds the answer from the til
   assert.deepEqual(computeTileOrder(answer, SENTENCE_TILES), [1, 3, 0, 2]);
   // The page and the WebSocket list the same tiles in different orders.
   assert.deepEqual(computeTileOrder(answer, [...SENTENCE_TILES].reverse()), [2, 0, 3, 1]);
+});
+
+test('answerJumbleQuestion accepts a reply that echoes the tile texts instead of numbers', async () => {
+  stubOpenAI([SENTENCE_TILES[1], SENTENCE_TILES[3], SENTENCE_TILES[0], SENTENCE_TILES[2]].join(' → '));
+  assert.deepEqual(computeTileOrder(await answerJumbleQuestion('排序', SENTENCE_TILES), SENTENCE_TILES), [1, 3, 0, 2]);
 });
 
 test('answerJumbleQuestion rejects a reply that is not a full tile order', async () => {

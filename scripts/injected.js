@@ -188,6 +188,7 @@
       };
 
       window.kahootQuestionIndex = question.questionIndex;
+      pendingAcks.clear();
       window.dispatchEvent(new CustomEvent('kahootQuestionParsed', { detail: question }));
     } catch (e) { console.debug(TAG, 'Question parse error:', e.message); }
   }
@@ -571,17 +572,17 @@
   // Strict pass first (keeps punctuation-only tiles); then a loose pass that ignores
   // separators the model adds between tiles ("A → B", "A，B", "A / B").
   function computeTileOrder(answer, tiles) {
-    return tileOrderWith(answer, tiles, s => s.toLowerCase().replace(/[\s\-]/g, ''), false)
-      || tileOrderWith(answer, tiles, s => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), true);
+    return tileOrderWith(answer, tiles, s => s.toLowerCase().replace(/[\s\-]/g, ''))
+      || tileOrderWith(answer, tiles, s => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
   }
 
-  function tileOrderWith(answer, tiles, norm, loose) {
+  function tileOrderWith(answer, tiles, norm) {
     const answerLower = norm(String(answer || ''));
     // Drop empty/blank tiles but keep each real tile's original index, so a stray
-    // blank element is never placed into the order and clicked. The loose pass
-    // gives up if it would erase a real tile.
+    // blank element is never placed into the order and clicked. A pass gives
+    // up if it would erase a real tile.
     const all = (tiles || []).map((t, i) => ({ idx: i, blank: !String(t || '').trim(), text: norm(String(t || '')) }));
-    if (loose && all.some(e => !e.blank && !e.text)) return null;
+    if (all.some(e => !e.blank && !e.text)) return null;
     const real = all.filter(e => e.text.length > 0);
     const used = new Set(), order = [];
     let pos = 0;
