@@ -19,6 +19,9 @@
     state: 'idle', // idle | question | sent
     shown: null,  // the answer the page showed when it left the question
     asked: [],    // questions content.js sent to the service worker
+    realModel: false, // true: questions go to the real autoresponder.js + OpenAI via run.mjs --real-model
+    model: null,  // what the real service worker returned for the last question
+    done: null,   // resolves when that reply has been delivered to content.js
     setOrderCalls: 0,
     ws: null
   };
@@ -29,9 +32,8 @@
     send(data) {
       for (const item of [].concat(JSON.parse(data))) {
         if (item.channel !== '/service/controller') continue;
-        const { meta, ...answer } = JSON.parse(item.data.content);
-        mock.server.push({ from: meta ? 'page' : 'packet', ...answer });
-        if (mock.opts.ack) setTimeout(() => this.push({ channel: '/service/controller', id: item.id, successful: !mock.opts.reject }), 5);
+        mock.server.push({ from: pageIsSending ? 'page' : 'packet', ...JSON.parse(item.data.content) });
+        if (mock.opts.ack) setTimeout(() => this.push({ ext: { timetrack: Date.now() }, channel: '/service/controller', id: item.id, successful: !mock.opts.reject }), 5);
       }
     }
     push(item) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify([item]) })); }
@@ -46,7 +48,14 @@
       lastError: null,
       getURL: path => new URL(`/${path}`, location.origin).href,
       sendMessage(msg, callback) {
-        if (msg.action === 'processQuestion') mock.asked.push(msg.question);
+        if (msg.action === 'processQuestion') {
+          mock.asked.push(msg.question);
+          if (mock.realModel) {
+            mock.done = fetch('/__ask', { method: 'POST', body: JSON.stringify({ question: msg.question, settings: mock.settings }) })
+              .then(response => response.json())
+              .then(result => { mock.model = result; return mock.deliver(result.message); });
+          }
+        }
         callback?.();
         return Promise.resolve();
       },
@@ -59,14 +68,14 @@
   mock.answer = (answer, question = mock.asked.at(-1)) => {
     const s = mock.settings;
     const options = { highlight: s.highlightOption !== false, autoClick: s.autoClickOption !== false, answerDelay: s.answerDelay ?? 0, silentMode: !!s.silentMode };
-    const action = answer.answerWord != null ? 'reorderJumble' : answer.value != null ? 'setSlider' : answer.answer != null ? 'typeOpenEnded' : 'highlightAnswer';
+    const action = answer.answerWord != null ? 'reorderJumble' : answer.value != null ? 'setSlider' : answer.answer != null ? 'typeOpenEnded' : answer.coords ? 'placePin' : 'highlightAnswer';
     return mock.deliver({ action, ...answer, options, elapsed: '1ms', qid: question?.qid });
   };
 
   mock.chip = () => document.getElementById('kaihoot-status-main')?.textContent ?? null;
 
   // --- the Kahoot client --------------------------------------------------
-  let socket = null, clientMsgId = 1, qIndex = -1;
+  let socket = null, clientMsgId = 1, qIndex = -1, pageIsSending = false;
   const root = () => document.getElementById('root');
 
   function el(tag, attrs = {}, ...children) {
@@ -76,13 +85,16 @@
     return node;
   }
 
-  // The real client numbers its messages itself, so its id can collide with a forged one.
+  // Same frame the real client sends (captured from a live game); it numbers its
+  // messages itself, so its id can collide with a forged one.
   function clientSend(content) {
     if (socket.readyState !== 1) return;
+    pageIsSending = true;
     socket.send(JSON.stringify([{
       id: String(++clientMsgId), channel: '/service/controller', clientId: 'c1', ext: {},
-      data: { gameid: '123456', type: 'message', host: 'kahoot.it', id: 45, content: JSON.stringify({ ...content, questionIndex: qIndex, meta: { lag: 20 } }) }
+      data: { gameid: '123456', type: 'message', host: 'kahoot.it', id: 45, content: JSON.stringify({ ...content, questionIndex: qIndex }) }
     }]));
+    pageIsSending = false;
   }
 
   function leaveQuestion(shown) {
@@ -112,7 +124,8 @@
     mock.ws.push({ channel: '/service/player', data: { gameid: '123456', id: 2, type: 'message', content: JSON.stringify({
       type: q.type, title: q.title, questionIndex: myIndex,
       choices: (q.wsChoices || q.choices || []).map(c => (typeof c === 'string' ? { answer: c } : c)),
-      ...(q.range ? { range: q.range } : {})
+      ...(q.range ? { range: q.range } : {}),
+      ...(q.image ? { image: q.image } : {})
     }) } });
     setTimeout(() => { if (myIndex === qIndex && mock.state === 'question') render(q, enableAfterMs, preselect); }, renderAfterMs);
   };
@@ -202,6 +215,32 @@
         leaveQuestion(Number(input.value));
       });
       form.append(input, submit);
+    }
+
+    if (q.type === 'pin_it') {
+      // The player drops a pin on the image, then presses Submit.
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('data-functional-selector', 'pin-input-svg');
+      svg.setAttribute('viewBox', '0 0 400 300');
+      svg.style.cssText = 'width:200px;height:150px;display:block';
+      const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      for (const [key, value] of Object.entries({ 'data-functional-selector': 'media-container__media-image', x: 0, y: 0, width: 400, height: 300, href: q.image })) image.setAttribute(key, value);
+      svg.append(image);
+      let pin = null;
+      svg.addEventListener('mousedown', event => {
+        if (!live()) return;
+        const rect = svg.getBoundingClientRect();
+        pin = { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+        mock.clicks.push(pin);
+      });
+      const submit = el('button', { type: 'button', 'data-functional-selector': 'pin-answer-submit' }, '提交');
+      submit.addEventListener('click', () => {
+        if (!live() || !pin) return;
+        mock.submits.push(pin);
+        clientSend({ type: 'pin_it', pinX: pin.x, pinY: pin.y });
+        leaveQuestion(pin);
+      });
+      form.append(svg, submit);
     }
 
     if (q.type === 'open_ended') {

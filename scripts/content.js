@@ -773,9 +773,9 @@ async function fireMultiClick(indices, allElements) {
   // Press Submit only when the page shows exactly the set that was sent. Pages that
   // expose no selected state at all cannot be checked, so they get the old blind submit.
   const readable = allElements.some(el => el.hasAttribute('aria-pressed') || el.hasAttribute('aria-checked'));
-  if (!readable || allElements.every((el, idx) => isOn(el) === wanted.has(idx))) clickSubmitButton('multi-select');
+  if (!readable || allElements.every((el, idx) => isOn(el) === wanted.has(idx))) clickSubmitButton('multi-select', 0, nonce);
   else warn('Page selection differs from the sent answer - not pressing Submit');
-  reportSubmission();
+  reportSubmission(shortAnswer(), nonce);
 }
 
 // Submit button behavior changes between Kahoot layouts, so keep the fallback finder broad.
@@ -1033,6 +1033,7 @@ function showPinCrosshair(svgEl, coords) {
 
 // Jumble is handled in the page context when possible, with a DOM fallback here if needed.
 async function solveJumbleFromDOM(answerWord, options) {
+  const myNonce = submitNonce;
 
   if (loadingEndsAt > 0) {
     const remaining = loadingEndsAt - Date.now();
@@ -1058,14 +1059,18 @@ async function solveJumbleFromDOM(answerWord, options) {
 
   if (injectedHandled) {
     log('Jumble mirrored by injected.js (React state)');
-    reportSubmission(answerWord);
+    reportSubmission(answerWord, myNonce);
     return;
   }
 
   log('Injected.js did not reorder the page, trying DOM clicks');
 
   // If the packet already went out, a page-side failure must not hide that.
-  const giveUp = (msg, pageSeen) => (packet.sent ? reportSubmission(answerWord, submitNonce, pageSeen) : updateStatus(msg));
+  const giveUp = (msg, pageSeen) => {
+    if (myNonce !== submitNonce) return;
+    if (packet.sent) reportSubmission(answerWord, myNonce, pageSeen);
+    else updateStatus(msg);
+  };
 
   const textEls = await pollForJumbleTextEls();
   if (textEls.length === 0) { giveUp('Jumble tiles not found', false); return; }
@@ -1086,9 +1091,9 @@ async function solveJumbleFromDOM(answerWord, options) {
 
   afterDelay(options, () => {
     clickJumbleTilesSequence(textEls, order, () => {
-      setTimeout(() => { clickSubmitButton('jumble'); reportSubmission(answerWord); }, 500);
+      setTimeout(() => { clickSubmitButton('jumble', 0, myNonce); reportSubmission(answerWord, myNonce); }, 500);
     });
-  });
+  }, myNonce);
 }
 
 // Open-ended answers need to wait for the input to exist, but not for the whole intro animation.

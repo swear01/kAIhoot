@@ -320,13 +320,77 @@ add('open', 'zh-TW answer is typed and submitted by the page', async (t, m) => {
   t.check('chip: Answered ✅ (page)', m.chip() === 'kAIhoot: Answered ✅ (page)', m.chip());
 });
 
-add('open', 'Submit never enables: falls back to one packet', async (t, m) => {
+add('open', 'Submit never enables: nothing is sent and the chip says so', async (t, m) => {
   await ask(m, OPEN, { answer: '串列 list' });
   await settle(m);
   t.check('page Submit never ran', m.submits.length === 0, m.submits);
-  t.check('server got exactly one forged packet, with the text', same(m.server.map(p => [p.from, p.text]), [['packet', '串列 list']]), m.server);
-  t.check('chip: Answered ✅ (page not updated)', m.chip() === 'kAIhoot: Answered ✅ (page not updated)', m.chip());
+  t.check('server got nothing', m.server.length === 0, m.server);
+  t.check('chip: Not submitted ❌', m.chip() === 'kAIhoot: Not submitted ❌', m.chip());
 }, m => { m.opts.submitNeverEnables = true; });
+
+// --- pin ------------------------------------------------------------------------
+const PIN = { type: 'pin_it', title: '請點選紅色圓圈', image: 'pin.png' };   // red circle centred at 75%, 30%
+
+function expectPin(t, m, x, y, tolerance) {
+  const near = p => p && Math.abs((p.pinX ?? p.x) - x) <= tolerance && Math.abs((p.pinY ?? p.y) - y) <= tolerance;
+  t.check('server got exactly one forged packet, at the right spot', forged(m).length === 1 && near(forged(m)[0]), forged(m));
+  t.check('page Submit ran exactly once, with the pin at that same spot', m.submits.length === 1 && near(m.submits[0])
+    && Math.abs(m.submits[0].x - forged(m)[0]?.pinX) < 0.02 && Math.abs(m.submits[0].y - forged(m)[0]?.pinY) < 0.02, m.submits);
+  t.check('page left the question', m.state === 'sent', m.state);
+  t.check('chip: Answered ✅', m.chip() === 'kAIhoot: Answered ✅', m.chip());
+}
+
+add('pin', 'pin is placed, sent, and mirrored', async (t, m) => {
+  await ask(m, PIN, { coords: { x: 75, y: 30 } });
+  await settle(m);
+  expectPin(t, m, 0.75, 0.30, 0.01);
+});
+
+// --- real model (run.mjs --real-model) ---------------------------------------------
+// Same flow, but the question goes through the real autoresponder.js + openai.js to
+// the OpenAI API, and whatever the model really replied drives the page.
+function addReal(name, question, expect, configure) {
+  add('real', name, async (t, m) => {
+    if (question.image) {
+      const blob = await (await fetch(question.image)).blob();
+      question = { ...question, image: await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsDataURL(blob); }) };
+    }
+    m.question(question);
+    if (!await until(() => m.done, 20000)) throw new Error('content.js never sent the question to the service worker');
+    await m.done;
+    await settle(m);
+    const { action, options, elapsed, qid, ...mapped } = m.model.message;
+    t.model = { raw: m.model.raw, model: m.model.model, ms: m.model.ms, mapped: { action, ...mapped }, packets: m.server.map(({ type, questionIndex, ...rest }) => rest), shown: m.shown };
+    t.check('the API call succeeded', action !== 'showError', m.model.message);
+    expect(t, m);
+  }, m => { m.realModel = true; configure?.(m); });
+}
+
+for (const [name, question, index] of [
+  ['true/false (true)', { type: 'true_false', title: '台灣最高的山是玉山。', choices: ['正確', '錯誤'] }, 0],
+  ['true/false (false)', { type: 'true_false', title: '在標準大氣壓下，水的沸點是攝氏 50 度。', choices: ['正確', '錯誤'] }, 1],
+  ['quiz, 2 choices', { type: 'quiz', title: '下列哪一個是質數？', choices: ['91（等於 7 × 13）', '97'] }, 1],
+  ['quiz, 4 long zh-TW + English choices', { type: 'quiz', title: '在 TCP/IP 中，哪一層負責 end-to-end 的可靠傳輸（reliable delivery）？', choices: [
+    'Network layer（網路層），例如 IP 負責 routing 與 addressing',
+    'Data link layer（資料連結層），例如 Ethernet 的 frame 傳遞',
+    'Transport layer（傳輸層），例如 TCP 透過 ACK 與 retransmission 確保可靠',
+    'Application layer（應用層），例如 HTTP 的 request / response'
+  ] }, 2],
+  ['quiz, 6 choices', { type: 'quiz', title: '下列哪一個是 Python 內建的不可變（immutable）序列型別？', choices: ['list', 'dict', 'set', 'tuple', 'bytearray', 'deque'] }, 3],
+  ['quiz, symbol-only choices', { type: 'quiz', title: '在 C 語言中，哪個運算子表示「不等於」？', choices: ['==', '!=', '<=', '>='] }, 1],
+  ['quiz, pure-number choices', { type: 'quiz', title: '2 的 10 次方是多少？', choices: ['512', '2048', '4096', '1024'] }, 3],
+  ['quiz, choices sharing a substring', { type: 'quiz', title: '下列哪一個是哺乳類動物？', choices: ['鯊魚', '鯨鯊', '鯨魚', '章魚'] }, 2]
+]) addReal(name, question, (t, m) => expectSingle(t, m, index));
+
+addReal('multi-select, 3 correct of 5', { type: 'multiple_select_quiz', title: '下列哪些數字是質數？（複選）', choices: ['2', '9', '11', '15', '17'] }, (t, m) => expectMulti(t, m, [0, 2, 4]));
+for (const run of [1, 2, 3]) addReal(`jumble, sentence tiles (run ${run})`, { ...JUMBLE, title: '請將 SCL（successive cancellation list）解碼處理每個資訊 bit 的步驟依正確順序排列' }, (t, m) => expectJumble(t, m, STEP_ORDER));
+addReal('slider', { type: 'slider', title: '一個位元組（byte）有幾個位元（bit）？', range: { min: 0, max: 16, step: 1, unit: 'bit' } }, (t, m) => expectSlider(t, m, 8));
+addReal('open-ended', { type: 'open_ended', title: '台灣最高的山是哪一座？（請回答兩個字）' }, (t, m) => {
+  t.check('page Submit ran exactly once, with the typed text', same(m.submits, ['玉山']), m.submits);
+  t.check('server got that text', same(m.server.map(p => p.text), ['玉山']), m.server);
+  t.check('page left the question', m.state === 'sent', m.state);
+});
+addReal('pin', PIN, (t, m) => expectPin(t, m, 0.75, 0.30, 0.12), m => { m.settings.pinAutoClickOption = true; });
 
 // --- runner ---------------------------------------------------------------------
 const frameDoc = m => m.ws && [...document.querySelectorAll('iframe')].find(f => f.contentWindow.mock === m).contentDocument;
@@ -340,12 +404,13 @@ async function runCase(testCase) {
   } catch (error) {
     checks.push({ label: 'case ran to completion', ok: false, observed: String(error?.stack || error) });
   }
-  return { group: testCase.group, name: testCase.name, pass: checks.length > 0 && checks.every(c => c.ok), checks };
+  return { group: testCase.group, name: testCase.name, pass: checks.length > 0 && checks.every(c => c.ok), checks, model: t.model };
 }
 
 (async () => {
-  const only = new URLSearchParams(location.search).get('only');
-  const selected = CASES.filter(c => !only || c.group === only || c.name.includes(only));
+  const params = new URLSearchParams(location.search);
+  const only = params.get('only');
+  const selected = CASES.filter(c => (c.group !== 'real' || params.has('real')) && (!only || c.group === only || c.name.includes(only)));
   const results = await Promise.all(selected.map(runCase));   // one iframe each, so they can run side by side
   const passed = results.filter(r => r.pass).length;
   const summary = `${passed === results.length ? 'PASS' : 'FAIL'} ${passed}/${results.length}`;

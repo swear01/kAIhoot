@@ -618,14 +618,10 @@
     const { answer, autoClick } = event.detail;
     log('Open-ended answer:', answer, 'autoClick:', autoClick);
 
-    // Unlike the other types, open-ended is submitted by the page; the packet (shape
-    // not captured from a live game) is only a last resort when the page path fails.
-    const sendPacket = () => wsSend(makePayload({ type: 'open_ended', text: answer, questionIndex: window.kahootQuestionIndex }));
-
+    // Unlike the other types, open-ended is submitted by the page: no packet is forged.
     const input = document.querySelector('input[data-functional-selector="text-answer-input"]');
     if (!input) {
       warn('Open-ended input not found');
-      if (autoClick) sendPacket();
       return;
     }
 
@@ -680,7 +676,6 @@
       await new Promise(r => setTimeout(r, 150));
     }
     log('Open-ended submit button not found/enabled after polling');
-    sendPacket();
   });
 
   // If you see this log, the page hook is live.
